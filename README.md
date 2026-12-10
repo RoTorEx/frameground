@@ -123,9 +123,9 @@ The same skills are mirrored for other CLI coding agents so you can use whicheve
 
 A project can split its canvas into tabs, like pages in a design file: one tab per flow, feature or screen family. Each tab is its own canvas with its own view, and only its frames are mounted, so big projects stay fast.
 
-- **+** adds a tab, double-click renames it, and an empty tab shows **×** to delete it. Arrow keys move between tabs.
-- The menu in a frame's title bar moves it to another tab. Moves can be undone.
-- The open tab is in the URL (`/p/my-project?tab=checkout`), so a link opens on the right tab.
+- **+** adds a tab, double-click renames it, and an empty tab shows **×** to delete it. Arrow keys move between tabs. The first tab added to a project with frames starts empty; the existing frames go to a **Page 1** tab.
+- Drag a frame onto a tab in the tab bar, or use the menu in its title bar, to move it to another tab. A notice links to where it went, and moves can be undone; undo and redo open the tab they change.
+- The open tab is in the URL (`/p/my-project?tab=checkout`), so a link opens on the right tab. Each tab reopens where you left it, also after a reload (remembered in this browser).
 - In `frames.json`, tabs are a list and each frame names its tab. A frame without `tab` shows on the first tab; a project without `tabs` is one canvas, as before.
 
 ```json

@@ -459,7 +459,11 @@ describe('tabs', () => {
     expect((await getJson(res)).tab).toEqual({ id: 'all-cases', name: 'All Cases' })
     await send('POST', '/api/projects/demo/tabs', { name: 'All cases' })
     const m = await manifest()
-    expect(m.tabs).toEqual([{ id: 'all-cases', name: 'All Cases' }, { id: 'all-cases-2', name: 'All cases' }])
+    expect(m.tabs).toEqual([
+      { id: 'page-1', name: 'Page 1' },
+      { id: 'all-cases', name: 'All Cases' },
+      { id: 'all-cases-2', name: 'All cases' },
+    ])
     // Tabs are written before frames, so they read as the table of contents.
     const raw = fs.readFileSync(path.join(tmp, 'demo', 'frames.json'), 'utf-8')
     expect(raw.indexOf('"tabs"')).toBeLessThan(raw.indexOf('"frames"'))
@@ -478,10 +482,47 @@ describe('tabs', () => {
     expect((await send('PATCH', '/api/projects/demo/tabs/later', { name: 'Next' })).status).toBe(200)
     expect((await send('PATCH', '/api/projects/demo/tabs/nope', { name: 'Next' })).status).toBe(404)
 
-    // design-reference has no tab, so it shows on the first tab.
-    expect((await send('DELETE', '/api/projects/demo/tabs/main')).status).toBe(409)
+    // design-reference went to the default tab when the first tab was added.
+    expect((await send('DELETE', '/api/projects/demo/tabs/page-1')).status).toBe(409)
     expect((await send('DELETE', '/api/projects/demo/tabs/later')).status).toBe(200)
-    expect((await manifest()).tabs).toEqual([{ id: 'main', name: 'Main' }])
+    expect((await manifest()).tabs).toEqual([{ id: 'page-1', name: 'Page 1' }, { id: 'main', name: 'Main' }])
+  })
+
+  test('the first tab of a project with frames starts empty; existing frames go to Page 1', async () => {
+    await send('POST', '/api/projects/demo/frames', { id: 'a', name: 'A', file: 'a.html', html: '<p>a</p>' })
+    const res = await send('POST', '/api/projects/demo/tabs', { name: 'Checkout' })
+    expect((await getJson(res)).tab).toEqual({ id: 'checkout', name: 'Checkout' })
+    const m = await manifest()
+    expect(m.tabs).toEqual([{ id: 'page-1', name: 'Page 1' }, { id: 'checkout', name: 'Checkout' }])
+    // Every existing frame names its tab, so reordering tabs never moves it.
+    expect(m.frames.map((f: { tab?: string }) => f.tab)).toEqual(['page-1', 'page-1'])
+  })
+
+  test('a first tab named like the default tab still gets its own id', async () => {
+    await send('POST', '/api/projects/demo/tabs', { name: 'Page 1' })
+    expect((await manifest()).tabs).toEqual([{ id: 'page-1-2', name: 'Page 1' }, { id: 'page-1', name: 'Page 1' }])
+  })
+
+  test('a project without frames gets just the new tab', async () => {
+    fs.writeFileSync(path.join(tmp, 'demo', 'frames.json'), JSON.stringify({ frames: [] }))
+    await send('POST', '/api/projects/demo/tabs', { name: 'Checkout' })
+    expect((await manifest()).tabs).toEqual([{ id: 'checkout', name: 'Checkout' }])
+  })
+
+  test('a hand-written tab survives unrelated edits', async () => {
+    const file = path.join(tmp, 'demo', 'frames.json')
+    const m = JSON.parse(fs.readFileSync(file, 'utf-8'))
+    m.tabs = [{ id: 'main', name: 'Main' }, { id: 'Settings', name: 'Settings' }]
+    m.frames[0].tab = 'Settings'
+    fs.writeFileSync(file, JSON.stringify(m))
+    await send('POST', '/api/projects/demo/frames', { id: 'a', name: 'A', file: 'a.html', html: '<p>a</p>' })
+    expect((await send('PATCH', '/api/projects/demo/frames/a', { name: 'A2' })).status).toBe(200)
+    const after = await manifest()
+    expect(after.tabs).toEqual([{ id: 'main', name: 'Main' }, { id: 'Settings', name: 'Settings' }])
+    expect(after.frames[0].tab).toBe('Settings')
+    // And the frame can be moved to it and back with undo.
+    const undo = await postEdit({ type: 'move', id: 'a', tab: 'Settings' })
+    await postEdit(undo)
   })
 
   test('frames are created on a tab and moved with PATCH; unknown tabs are refused', async () => {
@@ -529,7 +570,7 @@ describe('tabs', () => {
   test('ignores malformed tabs in frames.json', async () => {
     const file = path.join(tmp, 'demo', 'frames.json')
     const m = JSON.parse(fs.readFileSync(file, 'utf-8'))
-    m.tabs = [{ id: 'ok', name: 'OK' }, { id: 'Bad Id', name: 'x' }, { id: 'ok', name: 'dup' }, 'junk']
+    m.tabs = [{ id: 'ok', name: 'OK' }, { id: 'a/b', name: 'x' }, { id: '', name: 'x' }, { id: 'ok', name: 'dup' }, { id: 'n' }, 'junk']
     fs.writeFileSync(file, JSON.stringify(m))
     expect((await manifest()).tabs).toEqual([{ id: 'ok', name: 'OK' }])
   })

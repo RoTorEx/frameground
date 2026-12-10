@@ -4,7 +4,7 @@ import { readLayout, writeLayout } from './layout.ts'
 import { readManifest, writeManifest } from './manifest.ts'
 import { resolveFrameFile, validProjectId } from './projects.ts'
 import type { FrameEntry, Layout, LayoutEntry, Manifest } from './types.ts'
-import { isTabId } from '../shared/tabs.ts'
+import { isStoredTabId } from '../shared/tabs.ts'
 
 export class CanvasEditConflict extends Error {}
 
@@ -19,11 +19,11 @@ function isFrameId(value: unknown): value is string {
 function isFrame(value: unknown): value is FrameEntry {
   return isRecord(value) && isFrameId(value.id)
     && typeof value.name === 'string' && typeof value.file === 'string'
-    && (value.tab === undefined || isTabId(value.tab))
+    && (value.tab === undefined || isStoredTabId(value.tab))
 }
 
 function isTabOrNull(value: unknown): value is string | null {
-  return value === null || isTabId(value)
+  return value === null || isStoredTabId(value)
 }
 
 function isLayoutPatch(value: unknown): value is LayoutPatch {

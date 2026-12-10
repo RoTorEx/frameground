@@ -9,6 +9,8 @@ import {
   Controls,
   type NodeChange,
   type Node,
+  type OnMoveEnd,
+  type OnNodeDrag,
   type Rect,
   type Viewport,
 } from '@xyflow/react'
@@ -29,7 +31,10 @@ import { SettingsPanel } from '../components/SettingsPanel'
 import { HelperLines } from '../components/HelperLines'
 import { createTab, deleteTab, dismissSuggestion, renameTab } from '../lib/api'
 import type { TabEntry } from '../lib/manifest'
-import { resolveActiveTab } from '../../shared/tabs.ts'
+import { frameTabId, resolveActiveTab } from '../../shared/tabs.ts'
+import type { CanvasEdit } from '../../shared/canvasEdits.ts'
+import { editFocus, tabAtPoint } from '../lib/tabFocus'
+import { readViewport, writeViewport } from '../lib/viewportStore'
 import type { HtmlFrameData } from '../shapes/HtmlFrameShape'
 import { getHelperLines } from '../lib/helperLines'
 import { useSettings } from '../hooks/useSettings'
@@ -85,14 +90,46 @@ function CanvasInner({ projectId }: { projectId: string }) {
   const requestedTabRef = useRef(requestedTab)
   useLayoutEffect(() => { requestedTabRef.current = requestedTab }, [requestedTab])
   const getRequestedTab = useCallback(() => requestedTabRef.current, [])
+  const { getNode, getNodes, getViewport, setViewport, fitView, fitBounds } = useReactFlow()
+
+  // Tabs: each tab is its own page of the canvas, with its own remembered viewport.
+  const viewports = useRef(new Map<string | null, Viewport>())
+  const shownTab = useRef<string | null | undefined>(undefined)
+  const pendingFocus = useRef<string | null>(null)
+  const tabsRef = useRef<TabEntry[]>([])
+  const activeTabRef = useRef<string | null>(null)
+
+  const selectTab = useCallback((tabId: string) => {
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev)
+      next.set('tab', tabId)
+      return next
+    }, { replace: true })
+  }, [setSearchParams])
+
+  // Undo and redo show what they changed: an edit on another tab opens it.
+  const handleHistoryApplied = useCallback((applied: CanvasEdit) => {
+    const focus = editFocus(applied)
+    if (!focus || tabsRef.current.length === 0) return
+    const tab = focus.tab !== undefined
+      ? frameTabId(tabsRef.current, { tab: focus.tab ?? undefined })
+      : ((getNode(focus.frameId)?.data as HtmlFrameData | undefined)?.tab ?? null)
+    if (tab === null || tab === activeTabRef.current) return
+    pendingFocus.current = focus.frameId
+    selectTab(tab)
+  }, [getNode, selectTab])
+
   const {
     loading, edit, undo, redo, canUndo, canRedo, error, setLayoutInteraction, tabs, refresh,
-  } = useCanvasEdits(projectId, setNodes, getRequestedTab)
+  } = useCanvasEdits(projectId, setNodes, getRequestedTab, handleHistoryApplied)
   const activeTab = resolveActiveTab(tabs, requestedTab)
+  useLayoutEffect(() => {
+    tabsRef.current = tabs
+    activeTabRef.current = activeTab
+  }, [tabs, activeTab])
   const { tokensCss } = useTokenSync(projectId)
   const { design } = useDesignDoc(projectId)
   const { suggestions } = useSuggestions(projectId)
-  const { getNode, getNodes, getViewport, setViewport, fitView, fitBounds } = useReactFlow()
 
   const [panelOpen, setPanelOpen] = useState(false)
   const [chatOpen, setChatOpen] = useState(false)
@@ -103,20 +140,11 @@ function CanvasInner({ projectId }: { projectId: string }) {
   const settings = useSettings(projectId)
   const { snap: snapEnabled, snapPx, fitDurationMs } = settings.global.canvas
 
-  // Tabs: each tab is its own page of the canvas, with its own remembered viewport.
-  const viewports = useRef(new Map<string, Viewport>())
-  const shownTab = useRef<string | null | undefined>(undefined)
-  const pendingFocus = useRef<string | null>(null)
-
-  const selectTab = useCallback((tabId: string) => {
-    setSearchParams(prev => {
-      const next = new URLSearchParams(prev)
-      next.set('tab', tabId)
-      return next
-    }, { replace: true })
-  }, [setSearchParams])
-
+  // Shows the active tab once the frames have loaded, and again on every tab
+  // switch: at the viewport the tab was left at (also across reloads), or
+  // fitted to its frames.
   useEffect(() => {
+    if (loading) return
     const previous = shownTab.current
     if (previous === activeTab) return
     shownTab.current = activeTab
@@ -124,11 +152,14 @@ function CanvasInner({ projectId }: { projectId: string }) {
       const hidden = activeTab !== null && (n.data as HtmlFrameData).tab !== activeTab
       return (n.hidden ?? false) === hidden ? n : { ...n, hidden }
     }))
-    if (previous === undefined) return // first render: React Flow's own fitView handles it
-    if (previous !== null) viewports.current.set(previous, getViewport())
+    if (previous !== undefined) {
+      const left = getViewport()
+      viewports.current.set(previous, left)
+      writeViewport(projectId, previous, left)
+    }
     const focus = pendingFocus.current
     pendingFocus.current = null
-    const saved = activeTab === null ? undefined : viewports.current.get(activeTab)
+    const saved = viewports.current.get(activeTab) ?? readViewport(projectId, activeTab)
     const shown = getNodes().filter(n => activeTab === null || (n.data as HtmlFrameData).tab === activeTab)
     const bounds = frameBounds(focus ? shown.filter(n => n.id === focus) : shown)
     if (focus && bounds) {
@@ -136,9 +167,15 @@ function CanvasInner({ projectId }: { projectId: string }) {
     } else if (saved) {
       setViewport(saved)
     } else if (bounds) {
-      fitBounds(bounds, { padding: 0.05 })
+      fitBounds(bounds, { padding: 0.1 })
     }
-  }, [activeTab, setNodes, getNodes, getViewport, setViewport, fitBounds, fitDurationMs])
+  }, [loading, activeTab, projectId, setNodes, getNodes, getViewport, setViewport, fitBounds, fitDurationMs])
+
+  const handleMoveEnd = useCallback<OnMoveEnd>((_, viewport) => {
+    if (shownTab.current === undefined) return
+    viewports.current.set(shownTab.current, viewport)
+    writeViewport(projectId, shownTab.current, viewport)
+  }, [projectId])
 
   const tabCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -185,9 +222,61 @@ function CanvasInner({ projectId }: { projectId: string }) {
     }
   }, [projectId, refresh, tabs, selectTab])
 
-  const moveFrame = useCallback((frameId: string, tabId: string) => {
-    edit({ type: 'move', id: frameId, tab: tabId })
-  }, [edit])
+  // After a move the frame leaves the canvas, so say where it went.
+  const [notice, setNotice] = useState<{ text: string; tab: string; frameId: string } | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), 6000)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  const moveFrames = useCallback((frameIds: string[], tabId: string) => {
+    if (frameIds.length === 0) return
+    for (const id of frameIds) edit({ type: 'move', id, tab: tabId })
+    const tabName = tabsRef.current.find(tab => tab.id === tabId)?.name ?? tabId
+    const first = frameIds[0]
+    const name = (getNode(first)?.data as HtmlFrameData | undefined)?.name ?? first
+    setNotice({
+      text: frameIds.length === 1 ? `Moved “${name}” to ${tabName}` : `Moved ${frameIds.length} frames to ${tabName}`,
+      tab: tabId,
+      frameId: first,
+    })
+  }, [edit, getNode])
+
+  const moveFrame = useCallback((frameId: string, tabId: string) => moveFrames([frameId], tabId), [moveFrames])
+
+  const goToNotice = useCallback(() => {
+    if (!notice) return
+    pendingFocus.current = notice.frameId
+    selectTab(notice.tab)
+    setNotice(null)
+  }, [notice, selectTab])
+
+  // Drag a frame onto another tab in the tab bar to move it there. It keeps
+  // the position it had before the drag.
+  const dropTabRef = useRef<string | null>(null)
+  const [dropTab, setDropTab] = useState<string | null>(null)
+
+  const handleNodeDrag = useCallback<OnNodeDrag>((event) => {
+    const tab = tabsRef.current.length > 1 ? tabAtPoint(event.clientX, event.clientY) : null
+    const target = tab !== null && tab !== activeTabRef.current ? tab : null
+    if (target === dropTabRef.current) return
+    dropTabRef.current = target
+    setDropTab(target)
+  }, [])
+
+  const dragStart = useRef(new Map<string, { x: number; y: number }>())
+  const handleNodeDragStart = useCallback<OnNodeDrag>((_, __, dragged) => {
+    dragStart.current = new Map(dragged.map(n => [n.id, { ...n.position }]))
+  }, [])
+
+  // React Flow reports the final positions before calling this.
+  const handleNodeDragStop = useCallback<OnNodeDrag>((_, __, dragged) => {
+    const target = dropTabRef.current
+    dropTabRef.current = null
+    setDropTab(null)
+    if (target) moveFrames(dragged.map(n => n.id), target)
+  }, [moveFrames])
 
   const tabsValue = useMemo(() => ({ tabs, moveFrame }), [tabs, moveFrame])
 
@@ -288,8 +377,14 @@ function CanvasInner({ projectId }: { projectId: string }) {
         }
       } else if (change.dragging === false) {
         setLayoutInteraction(change.id, false)
-        layout.push({ id: change.id, patch: { x: change.position.x, y: change.position.y } })
         nextLines = {}
+        const start = dragStart.current.get(change.id)
+        if (dropTabRef.current !== null && start) {
+          // Dropped on a tab: put the frame back where it started; it moves to that tab instead.
+          change.position = { ...start }
+          continue
+        }
+        layout.push({ id: change.id, patch: { x: change.position.x, y: change.position.y } })
       }
     }
     if (nextLines !== null) setHelperLines(nextLines)
@@ -339,7 +434,15 @@ function CanvasInner({ projectId }: { projectId: string }) {
           onAdd={handleAddTab}
           onRename={handleRenameTab}
           onDelete={handleDeleteTab}
+          dropTarget={dropTab}
         />
+        {notice && (
+          <div role="status" style={noticeStyle}>
+            <span>{notice.text}</span>
+            <button type="button" onClick={goToNotice} style={noticeButtonStyle}>Go to tab</button>
+            <button type="button" aria-label="Dismiss" onClick={() => setNotice(null)} style={noticeButtonStyle}>×</button>
+          </div>
+        )}
         <div
           style={{
             position: 'absolute',
@@ -412,7 +515,10 @@ function CanvasInner({ projectId }: { projectId: string }) {
           onBeforeDelete={handleBeforeDelete}
           nodeTypes={nodeTypes}
           nodesConnectable={false}
-          fitView
+          onMoveEnd={handleMoveEnd}
+          onNodeDragStart={handleNodeDragStart}
+          onNodeDrag={handleNodeDrag}
+          onNodeDragStop={handleNodeDragStop}
           minZoom={0.1}
           maxZoom={4}
           onNodeDoubleClick={(_, node) => {
@@ -502,4 +608,32 @@ export function Canvas() {
       </ReactFlowProvider>
     </ProjectEventsProvider>
   )
+}
+
+const noticeStyle: React.CSSProperties = {
+  position: 'absolute',
+  bottom: 24,
+  left: '50%',
+  transform: 'translateX(-50%)',
+  zIndex: 20,
+  display: 'flex',
+  alignItems: 'center',
+  gap: 8,
+  padding: '8px 8px 8px 14px',
+  background: '#111',
+  color: '#fff',
+  borderRadius: 8,
+  boxShadow: '0 4px 16px rgba(0,0,0,0.25)',
+  fontSize: 13,
+  fontFamily: '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif',
+}
+
+const noticeButtonStyle: React.CSSProperties = {
+  background: 'rgba(255,255,255,0.12)',
+  color: '#fff',
+  border: 'none',
+  borderRadius: 6,
+  padding: '4px 10px',
+  fontSize: 12,
+  cursor: 'pointer',
 }
