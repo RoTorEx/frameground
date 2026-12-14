@@ -9,9 +9,11 @@ import { projectDir } from './projects.ts'
  * different threads at the same time never overwrite each other.
  *
  * Agents read and edit these files directly. Fields this module doesn't know
- * are kept on every write, and threads whose frame no longer exists are kept
- * (the canvas just doesn't show them), so undoing a frame deletion brings
- * its comments back.
+ * are kept on every write.
+ *
+ * Deleting a frame archives its threads instead of removing them: a new frame
+ * that reuses the id starts without the old pins, and undoing the deletion
+ * unarchives exactly the threads it archived.
  */
 
 export interface CommentMessage {
@@ -35,6 +37,8 @@ export interface CommentThread {
   x: number
   y: number
   resolved: boolean
+  /** The thread's frame was deleted. Hidden from the canvas and from agents. */
+  archived: boolean
   createdAt: string
   target?: CommentTarget
   messages: CommentMessage[]
@@ -116,6 +120,7 @@ function normalize(id: string, raw: unknown): CommentThread | null {
     x,
     y,
     resolved: raw.resolved === true,
+    archived: raw.archived === true,
     createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : '',
     messages,
   }
@@ -206,6 +211,34 @@ export function addMessage(projectId: string, id: string, input: { text: unknown
 
 export function setResolved(projectId: string, id: string, resolved: boolean): CommentThread {
   return save(projectId, id, { ...readRaw(projectId, id), resolved })
+}
+
+/** Archive the frame's threads that aren't archived yet. Returns their ids, for undo. */
+export function archiveFrameThreads(projectId: string, frameId: string): string[] {
+  const ids: string[] = []
+  for (const thread of listComments(projectId)) {
+    if (thread.frameId !== frameId || thread.archived) continue
+    save(projectId, thread.id, { ...readRaw(projectId, thread.id), archived: true })
+    ids.push(thread.id)
+  }
+  return ids
+}
+
+/** Unarchive the given threads if they still belong to the frame. Others are left alone. */
+export function unarchiveThreads(projectId: string, frameId: string, ids: string[]): void {
+  for (const id of ids) {
+    let raw: Record<string, unknown>
+    try {
+      raw = readRaw(projectId, id)
+    } catch (e) {
+      if (e instanceof CommentError) continue // deleted meanwhile
+      throw e
+    }
+    if (raw.frameId !== frameId || raw.archived !== true) continue
+    const { archived: _archived, ...rest } = raw
+    void _archived
+    save(projectId, id, rest)
+  }
 }
 
 export function removeThread(projectId: string, id: string): void {

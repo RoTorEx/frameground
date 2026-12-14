@@ -30,7 +30,7 @@ PROJECTS_ROOT/
     design-reference.html  auto-generated frame that renders DESIGN.md + FEEL.md visually
     frames.json            [{ id, name, file }]
     .opendesign/layout.json    { [frameId]: { x, y, w, h } }
-    .opendesign/comments/<id>.json   comment thread: { frameId, x, y, resolved, target?, messages[] }
+    .opendesign/comments/<id>.json   comment thread: { frameId, x, y, resolved, archived?, target?, messages[] }
     <frame-id>.html
 ```
 Content identity lives in `frames.json`; volatile canvas state (position, size) lives in the sidecar. Keeps manifest git-friendly. `PROJECT.md`, `DESIGN.md`, and `FEEL.md` are seeded with TODO placeholders on project creation and maintained by the `frame` skill. `DESIGN.md` follows Google's [`design.md`](https://github.com/google-labs-code/design.md) spec — YAML front-matter tokens (colors, typography, rounded, spacing, components) plus canonical prose sections. `FEEL.md` holds the non-token creative dimensions the spec doesn't cover. `design-reference.html` fetches structured design data from `/api/projects/:id/design` and auto-refreshes via SSE when either file changes.
@@ -39,7 +39,7 @@ Content identity lives in `frames.json`; volatile canvas state (position, size) 
 - `server/projects.ts` — list/create/resolve projects under `PROJECTS_ROOT`
 - `server/manifest.ts` — atomic read/write of `frames.json`
 - `server/layout.ts` — atomic read/write of `.opendesign/layout.json`
-- `server/comments.ts` — comment threads, one file each in `.opendesign/comments/`; unknown fields are kept on write
+- `server/comments.ts` — comment threads, one file each in `.opendesign/comments/`; unknown fields are kept on write; deleting a frame archives its threads, undo unarchives them
 - `server/design.ts` — parse `DESIGN.md` front-matter + read `FEEL.md`
 - `server/watcher.ts` — chokidar + SSE broadcast
 - `server/api.ts` — HTTP routing

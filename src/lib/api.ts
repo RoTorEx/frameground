@@ -157,6 +157,8 @@ export interface CommentThread {
   x: number
   y: number
   resolved: boolean
+  /** The thread's frame was deleted; the canvas doesn't show it. */
+  archived: boolean
   createdAt: string
   target?: CommentTarget
   messages: CommentMessage[]

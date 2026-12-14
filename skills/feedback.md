@@ -47,7 +47,7 @@ or read `<project-path>/.opendesign/comments/*.json` directly. A thread looks li
 }
 ```
 
-- Skip threads with `"resolved": true`, and threads whose last message is already yours with no reply after it.
+- Skip threads with `"resolved": true` or `"archived": true` (their frame was deleted; a frame with the same id is a new design), and threads whose last message is already yours with no reply after it.
 - Skip threads whose `frameId` isn't in `frames.json` (the frame was deleted; leave the file alone).
 - `x`, `y` are CSS pixels in the frame's page, from its top-left corner, including any scroll: a pin placed after scrolling down 400px has `y` 400 larger than the spot's position in the frame's viewport. The frame's viewport size is in `.opendesign/layout.json` (`w`, `h`).
 - `target` describes what was under the pin when it was placed: a CSS `selector`, the `tag`, and the start of its `text`. It is a hint taken at that moment: the HTML may have changed since.

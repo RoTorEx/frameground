@@ -60,7 +60,7 @@ export function useComments(projectId: string): CommentsValue {
   const byFrame = useMemo(() => {
     const map = new Map<string, CommentThread[]>()
     for (const t of threads) {
-      if (t.resolved) continue
+      if (t.resolved || t.archived) continue
       const list = map.get(t.frameId)
       if (list) list.push(t)
       else map.set(t.frameId, [t])
@@ -68,8 +68,10 @@ export function useComments(projectId: string): CommentsValue {
     return map
   }, [threads])
 
-  // A thread resolved or deleted elsewhere closes: its pin is gone too.
-  const openThread = open?.kind === 'thread' ? threads.find(t => t.id === open.id && !t.resolved) ?? null : null
+  // A thread resolved, archived or deleted elsewhere closes: its pin is gone too.
+  const openThread = open?.kind === 'thread'
+    ? threads.find(t => t.id === open.id && !t.resolved && !t.archived) ?? null
+    : null
 
   const cancelClose = () => {
     if (closeTimer.current) clearTimeout(closeTimer.current)
