@@ -6,7 +6,7 @@ import { appendFrame, patchFrame, readManifest, removeFrame } from './manifest.t
 import { patchLayoutEntry, readLayout, removeLayoutEntry } from './layout.ts'
 import { readProjectDesign, tokensToCss, writeDesignTokens } from './design.ts'
 import { isValidSuggestionId, listSuggestions, removeSuggestion } from './suggestions.ts'
-import { CommentError, addMessage, createThread, listComments, removeThread, setResolved } from './comments.ts'
+import { CommentError, addMessage, archiveFrameThreads, createThread, listComments, removeThread, setResolved } from './comments.ts'
 import { subscribe } from './watcher.ts'
 import { promptChat, cancelChat, resetChat, respondPermission, restartAllSessions, subscribeChat, testAgent, getModels, setModel } from './acp.ts'
 import { getAdapter } from './agents.ts'
@@ -253,6 +253,7 @@ const routes: { method: string; pattern: RegExp; handler: Handler }[] = [
       const removed = removeFrame(id, frameId)
       if (!removed) return error(res, 404, 'Frame not found')
       removeLayoutEntry(id, frameId)
+      archiveFrameThreads(id, frameId)
       if (deleteFile) {
         const resolved = resolveFrameFile(id, removed.file)
         if (resolved && fs.existsSync(resolved)) fs.unlinkSync(resolved)

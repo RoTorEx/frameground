@@ -1,5 +1,6 @@
 import fs from 'fs'
 import { DEFAULT_LAYOUT, LAYOUT_FIELDS, type CanvasEdit, type LayoutChange, type LayoutPatch } from '../shared/canvasEdits.ts'
+import { archiveFrameThreads, isValidThreadId, unarchiveThreads } from './comments.ts'
 import { readLayout, writeLayout } from './layout.ts'
 import { readManifest, writeManifest } from './manifest.ts'
 import { resolveFrameFile, validProjectId } from './projects.ts'
@@ -51,6 +52,8 @@ export function isCanvasEdit(value: unknown): value is CanvasEdit {
     case 'restore':
       return isFrame(value.frame) && isStoredLayout(value.layout)
         && typeof value.index === 'number' && Number.isSafeInteger(value.index) && value.index >= 0
+        && (value.comments === undefined || (Array.isArray(value.comments)
+          && value.comments.every(id => typeof id === 'string' && isValidThreadId(id))))
     default:
       return false
   }
@@ -124,6 +127,7 @@ export function applyCanvasEdit(projectId: string, edit: CanvasEdit): CanvasEdit
     manifest.frames.splice(edit.index, 0, frame)
     const nextLayout = edit.layout === null ? layout : { ...layout, [id]: edit.layout }
     saveFrameMembership(projectId, manifest, layout, nextLayout)
+    if (edit.comments) unarchiveThreads(projectId, id, edit.comments)
     return { type: 'delete', id, expected: { frame, layout: edit.layout } }
   }
 
@@ -157,5 +161,6 @@ export function applyCanvasEdit(projectId: string, edit: CanvasEdit): CanvasEdit
   const nextLayout = previous === null ? layout : { ...layout }
   if (previous !== null) delete nextLayout[edit.id]
   saveFrameMembership(projectId, manifest, layout, nextLayout)
-  return { type: 'restore', frame, index, layout: previous }
+  const comments = archiveFrameThreads(projectId, edit.id)
+  return { type: 'restore', frame, index, layout: previous, ...(comments.length > 0 ? { comments } : {}) }
 }

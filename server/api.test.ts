@@ -427,6 +427,44 @@ describe('POST /api/projects/:id/canvas-edits', () => {
     expect(await layout()).not.toHaveProperty('a')
     expect(fs.readFileSync(htmlPath, 'utf-8')).toBe('<p>Edited on disk</p>')
   })
+
+  test('archives a deleted frame\'s threads and unarchives only those on undo', async () => {
+    async function comment(text: string): Promise<string> {
+      const res = await fetch(`${baseUrl}/api/projects/demo/comments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ frameId: 'a', x: 5, y: 5, text }),
+      })
+      expect(res.status).toBe(201)
+      return (await getJson(res)).id
+    }
+    async function archived(): Promise<Record<string, boolean>> {
+      const { threads } = await getJson(await fetch(`${baseUrl}/api/projects/demo/comments`))
+      return Object.fromEntries(threads.map((t: { id: string; archived: boolean }) => [t.id, t.archived]))
+    }
+
+    const old = await comment('On the first design')
+    await editCanvas({ type: 'delete', id: 'a' })
+    expect(await archived()).toEqual({ [old]: true })
+
+    // A new frame reuses the id: the old thread stays archived, so it starts clean.
+    const res = await fetch(`${baseUrl}/api/projects/demo/frames`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'a', name: 'New a', file: 'a.html', html: '<p>New</p>' }),
+    })
+    expect(res.status).toBe(201)
+    const fresh = await comment('On the new design')
+    expect(await archived()).toEqual({ [old]: true, [fresh]: false })
+
+    const undo = await editCanvas({ type: 'delete', id: 'a' })
+    expect(undo).toMatchObject({ type: 'restore', comments: [fresh] })
+    expect(await archived()).toEqual({ [old]: true, [fresh]: true })
+
+    expect((await postEdit({ ...undo, comments: ['../escape'] } as CanvasEdit)).status).toBe(400)
+    await editCanvas(undo)
+    expect(await archived()).toEqual({ [old]: true, [fresh]: false })
+  })
 })
 
 describe('GET /frames/:projectId/:file', () => {
@@ -704,10 +742,10 @@ describe('comments', () => {
     expect((await threads()).map((t: { id: string }) => t.id)).toEqual([id])
   })
 
-  test('keeps threads of a deleted frame', async () => {
+  test('archives the threads of a deleted frame instead of removing them', async () => {
     await send('POST', '/api/projects/demo/frames', { id: 'a', name: 'A', file: 'a.html', html: '<p>a</p>' })
     await send('POST', '/api/projects/demo/comments', { ...pin, frameId: 'a' })
     await send('DELETE', '/api/projects/demo/frames/a')
-    expect((await threads()).map((t: { frameId: string }) => t.frameId)).toEqual(['a'])
+    expect(await threads()).toMatchObject([{ frameId: 'a', archived: true }])
   })
 })

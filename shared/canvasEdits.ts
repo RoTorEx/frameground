@@ -20,7 +20,8 @@ export type CanvasEdit =
   | { type: 'layout'; changes: LayoutChange[] }
   | { type: 'rename'; id: string; name: string; expectedName?: string }
   | { type: 'delete'; id: string; expected?: DeletedFrame }
-  | ({ type: 'restore'; index: number } & DeletedFrame)
+  // `comments`: the threads the deletion archived, unarchived again on restore.
+  | ({ type: 'restore'; index: number; comments?: string[] } & DeletedFrame)
 
 export interface CanvasEditResult {
   inverse: CanvasEdit | null
