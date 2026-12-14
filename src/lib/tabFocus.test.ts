@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest'
-import { editFocus } from './tabFocus.ts'
+import { editFocus, withTabVisibility } from './tabFocus.ts'
 
 const layout = { x: 0, y: 0, w: 100, h: 100 }
 
@@ -22,5 +22,22 @@ describe('editFocus', () => {
       .toEqual({ frameId: 'a', tab: null })
     expect(editFocus({ type: 'delete', id: 'a', expected: { frame, layout } })).toEqual({ frameId: 'a', tab: 'two' })
     expect(editFocus({ type: 'delete', id: 'a' })).toEqual({ frameId: 'a' })
+  })
+})
+
+describe('withTabVisibility', () => {
+  test('hiding a selected frame deselects it, so Backspace cannot delete it unseen', () => {
+    expect(withTabVisibility({ id: 'a', selected: true }, true)).toEqual({ id: 'a', selected: false, hidden: true })
+  })
+
+  test('showing a frame keeps its selection', () => {
+    expect(withTabVisibility({ id: 'a', selected: true, hidden: true }, false)).toEqual({ id: 'a', selected: true, hidden: false })
+  })
+
+  test('returns the same node when nothing changes', () => {
+    const shown = { id: 'a', selected: true }
+    const hidden = { id: 'b', hidden: true, selected: false }
+    expect(withTabVisibility(shown, false)).toBe(shown)
+    expect(withTabVisibility(hidden, true)).toBe(hidden)
   })
 })

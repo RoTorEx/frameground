@@ -5,6 +5,7 @@ import { getLayout, getManifest } from '../lib/api'
 import { DEFAULT_LAYOUT, type FrameEntry, type LayoutEntry, type TabEntry } from '../lib/manifest'
 import { frameTabId, resolveActiveTab } from '../../shared/tabs.ts'
 import { useProjectEvent } from '../lib/projectEvents'
+import { withTabVisibility } from '../lib/tabFocus'
 
 export type SetNodes = React.Dispatch<React.SetStateAction<Node[]>>
 
@@ -99,7 +100,7 @@ export function useFrameSync(
               },
             }
           }
-          return (node.hidden ?? false) === hidden ? node : { ...node, hidden }
+          return withTabVisibility(node, hidden)
         })
       })
     } finally {
@@ -107,7 +108,8 @@ export function useFrameSync(
     }
   }, [projectId, setNodes, getChangingFrames, getRequestedTab])
 
-  const requestRefresh = useCallback(() => { refresh().catch(() => {}) }, [refresh])
+  // Resolves once the reload has been applied, so callers can act on the new state.
+  const requestRefresh = useCallback(() => refresh().catch(() => {}), [refresh])
 
   const bumpFileVersion = useCallback((frameId: string) => {
     setNodes(current => current.map(n => {

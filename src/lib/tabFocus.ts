@@ -29,3 +29,14 @@ export function tabAtPoint(x: number, y: number): string | null {
   }
   return null
 }
+
+/**
+ * Shows or hides a frame node for the active tab. A hidden frame is also
+ * deselected: React Flow deletes every selected node on Backspace, hidden or
+ * not, so a frame left selected on another tab would be deleted unseen.
+ */
+export function withTabVisibility<T extends { hidden?: boolean; selected?: boolean }>(node: T, hidden: boolean): T {
+  const deselect = hidden && !!node.selected
+  if ((node.hidden ?? false) === hidden && !deselect) return node
+  return deselect ? { ...node, hidden, selected: false } : { ...node, hidden }
+}

@@ -567,6 +567,16 @@ describe('tabs', () => {
     expect((await manifest()).frames.find((f: { id: string }) => f.id === 'a')).toEqual({ id: 'a', name: 'A', file: 'a.html', tab: 'two' })
   })
 
+  test('restoring a deleted frame whose tab is gone puts it on the first tab', async () => {
+    await send('POST', '/api/projects/demo/tabs', { name: 'One', id: 'one' })
+    await send('POST', '/api/projects/demo/tabs', { name: 'Two', id: 'two' })
+    await send('POST', '/api/projects/demo/frames', { id: 'a', name: 'A', file: 'a.html', html: '<p>a</p>', tab: 'two' })
+    const undoDelete = await postEdit({ type: 'delete', id: 'a' })
+    expect((await send('DELETE', '/api/projects/demo/tabs/two')).status).toBe(200)
+    expect((await send('POST', '/api/projects/demo/canvas-edits', undoDelete)).status).toBe(200)
+    expect((await manifest()).frames.find((f: { id: string }) => f.id === 'a')).toEqual({ id: 'a', name: 'A', file: 'a.html' })
+  })
+
   test('ignores malformed tabs in frames.json', async () => {
     const file = path.join(tmp, 'demo', 'frames.json')
     const m = JSON.parse(fs.readFileSync(file, 'utf-8'))

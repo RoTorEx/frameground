@@ -33,7 +33,7 @@ import { createTab, deleteTab, dismissSuggestion, renameTab } from '../lib/api'
 import type { TabEntry } from '../lib/manifest'
 import { frameTabId, resolveActiveTab } from '../../shared/tabs.ts'
 import type { CanvasEdit } from '../../shared/canvasEdits.ts'
-import { editFocus, tabAtPoint } from '../lib/tabFocus'
+import { editFocus, tabAtPoint, withTabVisibility } from '../lib/tabFocus'
 import { readViewport, writeViewport } from '../lib/viewportStore'
 import type { HtmlFrameData } from '../shapes/HtmlFrameShape'
 import { getHelperLines } from '../lib/helperLines'
@@ -150,7 +150,7 @@ function CanvasInner({ projectId }: { projectId: string }) {
     shownTab.current = activeTab
     setNodes(nds => nds.map(n => {
       const hidden = activeTab !== null && (n.data as HtmlFrameData).tab !== activeTab
-      return (n.hidden ?? false) === hidden ? n : { ...n, hidden }
+      return withTabVisibility(n, hidden)
     }))
     if (previous !== undefined) {
       const left = getViewport()
@@ -191,7 +191,8 @@ function CanvasInner({ projectId }: { projectId: string }) {
     if (!name?.trim()) return
     try {
       const { tab } = await createTab(projectId, name)
-      refresh()
+      // Select the tab once it has loaded; selecting an unknown tab shows the first one.
+      await refresh()
       selectTab(tab.id)
     } catch (e) {
       alert(`Could not add the tab. ${(e as Error).message}`)

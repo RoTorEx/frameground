@@ -129,7 +129,10 @@ export function applyCanvasEdit(projectId: string, edit: CanvasEdit): CanvasEdit
 
     const layout = readLayout(projectId)
     if (Object.hasOwn(layout, id)) throw new CanvasEditConflict('A layout for this frame already exists.')
-    const frame: FrameEntry = tab === undefined ? { id, name, file } : { id, name, file, tab }
+    // A tab deleted since then is dropped, so the frame comes back on the
+    // first tab instead of the undo being refused and the frame lost.
+    const keepTab = tab !== undefined && !!manifest.tabs?.some(t => t.id === tab)
+    const frame: FrameEntry = keepTab ? { id, name, file, tab } : { id, name, file }
     manifest.frames.splice(edit.index, 0, frame)
     const nextLayout = edit.layout === null ? layout : { ...layout, [id]: edit.layout }
     saveFrameMembership(projectId, manifest, layout, nextLayout)
