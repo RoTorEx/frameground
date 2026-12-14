@@ -2,7 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import { projectDir } from './projects.ts'
 import type { FrameEntry, Manifest, TabEntry } from './types.ts'
-import { TAB_NAME_MAX, frameTabId, isTabId, tabIdFromName } from '../shared/tabs.ts'
+import { DEFAULT_TAB, TAB_NAME_MAX, frameTabId, isStoredTabId, isTabId, tabIdFromName } from '../shared/tabs.ts'
 
 function manifestPath(projectId: string): string {
   return path.join(projectDir(projectId), 'frames.json')
@@ -33,7 +33,7 @@ function cleanTabs(value: unknown): TabEntry[] {
   const seen = new Set<string>()
   const tabs: TabEntry[] = []
   for (const tab of value) {
-    if (!tab || typeof tab !== 'object' || !isTabId(tab.id) || typeof tab.name !== 'string' || seen.has(tab.id)) continue
+    if (!tab || typeof tab !== 'object' || !isStoredTabId(tab.id) || typeof tab.name !== 'string' || seen.has(tab.id)) continue
     seen.add(tab.id)
     tabs.push({ id: tab.id, name: tab.name })
   }
@@ -61,16 +61,29 @@ function cleanTabName(name: string): string {
   return trimmed
 }
 
-/** Adds a tab at the end. Frames without a tab keep showing on the first tab. */
+/**
+ * Adds a tab at the end. When a project with frames gets its first tab, the
+ * existing frames go to a default "Page 1" tab first, so the new tab starts
+ * empty instead of taking over the whole canvas.
+ */
 export function addTab(projectId: string, name: string, id?: string): TabEntry {
   const m = readManifest(projectId)
-  const tabs = m.tabs ?? []
+  let tabs = m.tabs ?? []
+  let frames = m.frames
   const tabName = cleanTabName(name)
   if (id !== undefined && !isTabId(id)) throw new TabError(400, 'Invalid tab id')
+  if (tabs.length === 0 && frames.length > 0) {
+    const tabId = id ?? tabIdFromName(tabName, [])
+    const defaultTab = tabId === DEFAULT_TAB.id
+      ? { id: tabIdFromName(DEFAULT_TAB.name, [tabId]), name: DEFAULT_TAB.name }
+      : { ...DEFAULT_TAB }
+    tabs = [defaultTab]
+    frames = frames.map(frame => ({ ...frame, tab: defaultTab.id }))
+  }
   const tabId = id ?? tabIdFromName(tabName, tabs.map(tab => tab.id))
   if (tabs.some(tab => tab.id === tabId)) throw new TabError(409, `Tab id already exists: ${tabId}`)
   const tab = { id: tabId, name: tabName }
-  writeManifest(projectId, { ...m, tabs: [...tabs, tab] })
+  writeManifest(projectId, { ...m, frames, tabs: [...tabs, tab] })
   return tab
 }
 

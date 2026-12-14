@@ -8,6 +8,23 @@ export function isTabId(value: unknown): value is string {
 }
 
 /**
+ * A tab id already stored in frames.json. New ids are kebab-case
+ * (`isTabId`), but agents edit frames.json by hand and may write ids such as
+ * "Settings". Those are kept rather than dropped, so an unrelated edit never
+ * deletes a tab and moves its frames.
+ */
+export function isStoredTabId(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 64 || value !== value.trim()) return false
+  for (const ch of value) {
+    if (ch.charCodeAt(0) < 0x20 || '/\\?#%'.includes(ch)) return false
+  }
+  return true
+}
+
+/** The tab that holds a project's frames when its first tab is added. */
+export const DEFAULT_TAB = { id: 'page-1', name: 'Page 1' } as const
+
+/**
  * The tab a frame shows on. A frame without a tab, or with one that no longer
  * exists, shows on the first tab. Null when the project has no tabs.
  */

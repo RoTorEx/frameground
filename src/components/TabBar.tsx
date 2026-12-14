@@ -9,6 +9,8 @@ interface TabBarProps {
   onAdd: () => void
   onRename: (tab: TabEntry) => void
   onDelete: (tab: TabEntry) => void
+  /** The tab a dragged frame would move to if dropped now. */
+  dropTarget?: string | null
 }
 
 const FONT = '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
@@ -17,7 +19,7 @@ const FONT = '-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif'
  * Tabs split one project's canvas into pages. Each tab shows only its own
  * frames. Double-click a tab to rename it; an empty tab can be deleted.
  */
-export function TabBar({ tabs, activeTab, counts, onSelect, onAdd, onRename, onDelete }: TabBarProps) {
+export function TabBar({ tabs, activeTab, counts, onSelect, onAdd, onRename, onDelete, dropTarget = null }: TabBarProps) {
   const listRef = useRef<HTMLDivElement>(null)
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -40,6 +42,7 @@ export function TabBar({ tabs, activeTab, counts, onSelect, onAdd, onRename, onD
         <div ref={listRef} role="tablist" aria-label="Canvas tabs" onKeyDown={onKeyDown} style={listStyle}>
           {tabs.map(tab => {
             const selected = tab.id === activeTab
+            const dropping = tab.id === dropTarget
             const count = counts.get(tab.id) ?? 0
             return (
               <span key={tab.id} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
@@ -55,8 +58,8 @@ export function TabBar({ tabs, activeTab, counts, onSelect, onAdd, onRename, onD
                   onDoubleClick={() => onRename(tab)}
                   style={{
                     ...tabStyle,
-                    background: selected ? '#fff' : 'transparent',
-                    boxShadow: selected ? '0 1px 2px rgba(0,0,0,0.12)' : 'none',
+                    background: dropping ? '#dbeafe' : selected ? '#fff' : 'transparent',
+                    boxShadow: dropping ? 'inset 0 0 0 2px #3b82f6' : selected ? '0 1px 2px rgba(0,0,0,0.12)' : 'none',
                     color: selected ? '#111' : '#555',
                     fontWeight: selected ? 600 : 500,
                   }}

@@ -4,7 +4,7 @@ import { readLayout, writeLayout } from './layout.ts'
 import { readManifest, writeManifest } from './manifest.ts'
 import { resolveFrameFile, validProjectId } from './projects.ts'
 import type { FrameEntry, Layout, LayoutEntry, Manifest } from './types.ts'
-import { isTabId } from '../shared/tabs.ts'
+import { isStoredTabId } from '../shared/tabs.ts'
 
 export class CanvasEditConflict extends Error {}
 
@@ -19,11 +19,11 @@ function isFrameId(value: unknown): value is string {
 function isFrame(value: unknown): value is FrameEntry {
   return isRecord(value) && isFrameId(value.id)
     && typeof value.name === 'string' && typeof value.file === 'string'
-    && (value.tab === undefined || isTabId(value.tab))
+    && (value.tab === undefined || isStoredTabId(value.tab))
 }
 
 function isTabOrNull(value: unknown): value is string | null {
-  return value === null || isTabId(value)
+  return value === null || isStoredTabId(value)
 }
 
 function isLayoutPatch(value: unknown): value is LayoutPatch {
@@ -129,7 +129,10 @@ export function applyCanvasEdit(projectId: string, edit: CanvasEdit): CanvasEdit
 
     const layout = readLayout(projectId)
     if (Object.hasOwn(layout, id)) throw new CanvasEditConflict('A layout for this frame already exists.')
-    const frame: FrameEntry = tab === undefined ? { id, name, file } : { id, name, file, tab }
+    // A tab deleted since then is dropped, so the frame comes back on the
+    // first tab instead of the undo being refused and the frame lost.
+    const keepTab = tab !== undefined && !!manifest.tabs?.some(t => t.id === tab)
+    const frame: FrameEntry = keepTab ? { id, name, file, tab } : { id, name, file }
     manifest.frames.splice(edit.index, 0, frame)
     const nextLayout = edit.layout === null ? layout : { ...layout, [id]: edit.layout }
     saveFrameMembership(projectId, manifest, layout, nextLayout)

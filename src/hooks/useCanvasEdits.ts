@@ -1,11 +1,22 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CanvasEdit } from '../../shared/canvasEdits.ts'
 import { saveCanvasEdit } from '../lib/api'
 import { useFrameSync, type SetNodes } from './useFrameSync'
 
 type Intent = { type: 'edit'; edit: CanvasEdit } | { type: 'undo' | 'redo' }
 
-export function useCanvasEdits(projectId: string, setNodes: SetNodes, getRequestedTab?: () => string | null) {
+/**
+ * `onHistoryApplied` is called with each edit that an undo or redo applied,
+ * so the page can show the frame it touched.
+ */
+export function useCanvasEdits(
+  projectId: string,
+  setNodes: SetNodes,
+  getRequestedTab?: () => string | null,
+  onHistoryApplied?: (edit: CanvasEdit) => void,
+) {
+  const historyApplied = useRef(onHistoryApplied)
+  useEffect(() => { historyApplied.current = onHistoryApplied }, [onHistoryApplied])
   const history = useRef({ undo: [] as CanvasEdit[], redo: [] as CanvasEdit[] })
   const queue = useRef(Promise.resolve())
   const interacting = useRef(new Set<string>())
@@ -48,6 +59,7 @@ export function useCanvasEdits(projectId: string, setNodes: SetNodes, getRequest
         } else {
           source.pop()
           if (inverse) (intent.type === 'undo' ? redo : undo).push(inverse)
+          historyApplied.current?.(edit)
         }
         setAvailability({ canUndo: undo.length > 0, canRedo: redo.length > 0 })
         setError(null)
