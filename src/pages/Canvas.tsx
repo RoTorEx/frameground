@@ -394,7 +394,8 @@ function CanvasInner({ projectId }: { projectId: string }) {
   }, [onNodesChange, edit, setLayoutInteraction, getNodes, getViewport, snapEnabled, snapPx])
 
   const handleBeforeDelete = useCallback(async ({ nodes: deleted }: { nodes: Node[] }) => {
-    const confirmed = deleted.filter(node =>
+    // Frames on other tabs are hidden; never delete what isn't on screen.
+    const confirmed = deleted.filter(node => !node.hidden &&
       confirm(`Delete frame "${(node.data as { name?: string }).name ?? node.id}"?`)
     )
     for (const node of confirmed) {

@@ -65,7 +65,7 @@ export function useFrameSync(
 ) {
   const [loading, setLoading] = useState(true)
   const [tabs, setTabs] = useState<TabEntry[]>([])
-  const sync = useRef({ mounted: false, version: 0 })
+  const sync = useRef<{ mounted: boolean; version: number; latest: Promise<void> }>({ mounted: false, version: 0, latest: Promise.resolve() })
 
   const refresh = useCallback(async () => {
     const state = sync.current
@@ -73,7 +73,9 @@ export function useFrameSync(
     const version = ++state.version
     try {
       const [manifest, layout] = await Promise.all([getManifest(projectId), getLayout(projectId)])
-      if (version !== state.version) return
+      // A newer reload has started: settle with it, so callers waiting on
+      // this one see the newest state.
+      if (version !== state.version) return state.latest
       const changing = getChangingFrames()
       const nextTabs = manifest.tabs ?? []
       const activeTab = resolveActiveTab(nextTabs, getRequestedTab())
@@ -108,8 +110,13 @@ export function useFrameSync(
     }
   }, [projectId, setNodes, getChangingFrames, getRequestedTab])
 
-  // Resolves once the reload has been applied, so callers can act on the new state.
-  const requestRefresh = useCallback(() => refresh().catch(() => {}), [refresh])
+  // Settles once the newest reload has been applied, so callers can act on
+  // the loaded state. If loading fails, it settles without changes.
+  const requestRefresh = useCallback(() => {
+    const done = refresh().catch(() => {})
+    sync.current.latest = done
+    return done
+  }, [refresh])
 
   const bumpFileVersion = useCallback((frameId: string) => {
     setNodes(current => current.map(n => {
